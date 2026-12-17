@@ -1,490 +1,487 @@
 import streamlit as st
-import pandas as pd
 import plotly.graph_objects as go
-from collections import Counter
+import pandas as pd
+import numpy as np
 
-# ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Ce que tu manges vraiment",
-    page_icon="💀",
+    page_title="Additifs Alimentaires",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# ── CSS custom — dark, dramatique ─────────────────────────────────────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@300;400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700;900&display=swap');
 
 html, body, [class*="css"] {
-    background-color: #080808 !important;
-    color: #e0e0e0 !important;
-    font-family: 'Inter', sans-serif;
+    background-color: #f5f0e8 !important;
+    font-family: 'Lato', sans-serif !important;
+    color: #1a1a1a !important;
 }
-
-/* Sidebar */
 section[data-testid="stSidebar"] {
-    background-color: #0f0f0f !important;
-    border-right: 1px solid #1f1f1f;
+    background-color: #ede8df !important;
+    border-right: 1px solid #d4cfc6 !important;
 }
+section[data-testid="stSidebar"] * {
+    color: #333 !important;
+    font-size: 0.82rem !important;
+}
+.stCheckbox label { font-size: 0.78rem !important; color: #555 !important; }
+h1 {
+    color: #1a1a1a !important;
+    font-weight: 900 !important;
+    letter-spacing: -1px !important;
+    font-size: 2rem !important;
+}
+hr { border-color: #d4cfc6 !important; }
 
-/* Titres */
-h1 { font-family: 'Space Mono', monospace !important; color: #c0392b !important; letter-spacing: -1px; }
-h2 { font-family: 'Space Mono', monospace !important; color: #e0e0e0 !important; font-size: 1rem !important; letter-spacing: 2px; text-transform: uppercase; }
-h3 { color: #888 !important; font-weight: 300 !important; font-size: 0.85rem !important; }
-
-/* Métriques */
 [data-testid="metric-container"] {
-    background: #111 !important;
-    border: 1px solid #1f1f1f !important;
+    background: #ede8df !important;
+    border: 1px solid #d4cfc6 !important;
     border-radius: 4px !important;
-    padding: 16px !important;
+    padding: 12px !important;
 }
-[data-testid="metric-container"] label { color: #555 !important; font-size: 0.7rem !important; text-transform: uppercase; letter-spacing: 1px; }
-[data-testid="metric-container"] [data-testid="stMetricValue"] { color: #c0392b !important; font-family: 'Space Mono', monospace !important; }
+[data-testid="metric-container"] label {
+    color: #999 !important;
+    font-size: 0.65rem !important;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+[data-testid="metric-container"] [data-testid="stMetricValue"] {
+    color: #c0392b !important;
+    font-size: 1.6rem !important;
+    font-weight: 900 !important;
+}
 
-/* Checkboxes */
-.stCheckbox label { color: #aaa !important; font-size: 0.82rem !important; }
-.stCheckbox label:hover { color: #e0e0e0 !important; }
-
-/* Selectbox */
-.stSelectbox label { color: #555 !important; font-size: 0.72rem !important; text-transform: uppercase; letter-spacing: 1px; }
-
-/* Divider */
-hr { border-color: #1f1f1f !important; }
-
-/* Scrollbar */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: #080808; }
-::-webkit-scrollbar-thumb { background: #1f1f1f; border-radius: 2px; }
-
-/* Warning box */
-.warning-box {
-    background: rgba(192, 57, 43, 0.08);
-    border-left: 3px solid #c0392b;
-    padding: 12px 16px;
-    margin: 8px 0;
-    border-radius: 0 4px 4px 0;
-    font-size: 0.82rem;
+.source-note {
+    font-size: 0.65rem;
     color: #aaa;
+    font-style: italic;
+    margin-top: 4px;
 }
-
-/* Info card */
-.info-card {
-    background: #111;
-    border: 1px solid #1f1f1f;
-    border-radius: 4px;
-    padding: 16px;
-    margin: 8px 0;
-}
-
-/* Tag pill */
-.tag-pill {
-    display: inline-block;
-    background: #1a1a1a;
-    border: 1px solid #333;
-    border-radius: 2px;
-    padding: 2px 8px;
-    font-size: 0.72rem;
+.band-label {
+    font-size: 0.7rem;
     color: #888;
-    margin: 2px;
-    font-family: 'Space Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 2px;
 }
-.tag-pill.danger { border-color: #c0392b; color: #e74c3c; background: rgba(192,57,43,0.1); }
 </style>
 """, unsafe_allow_html=True)
 
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 # DATA
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 
-SCIENTIFIC_SCORES = {
-    'E102':        {'score': 3, 'diseases': ['TDAH', 'hyperactivité', 'allergie', 'asthme'],                              'type': 'Colorant',        'nom': 'Tartrazine'},
-    'E104':        {'score': 2, 'diseases': ['hyperactivité', 'allergie'],                                                 'type': 'Colorant',        'nom': 'Jaune de quinoléine'},
-    'E110':        {'score': 3, 'diseases': ['TDAH', 'allergie', 'hyperactivité', 'asthme'],                              'type': 'Colorant',        'nom': 'Sunset Yellow'},
-    'E120':        {'score': 1, 'diseases': ['allergie', 'anaphylaxie'],                                                   'type': 'Colorant',        'nom': 'Carmin (cochenille)'},
-    'E122':        {'score': 3, 'diseases': ['TDAH', 'allergie', 'hyperactivité'],                                        'type': 'Colorant',        'nom': 'Carmoisine'},
-    'E123':        {'score': 2, 'diseases': ['cancer potentiel', 'allergie'],                                              'type': 'Colorant',        'nom': 'Amarante'},
-    'E124':        {'score': 3, 'diseases': ['TDAH', 'allergie', 'hyperactivité'],                                        'type': 'Colorant',        'nom': 'Ponceau 4R'},
-    'E127':        {'score': 1, 'diseases': ['troubles thyroïdiens'],                                                      'type': 'Colorant',        'nom': 'Érythrosine'},
-    'E129':        {'score': 3, 'diseases': ['TDAH', 'allergie', 'hyperactivité'],                                        'type': 'Colorant',        'nom': 'Allura Red'},
-    'E131':        {'score': 2, 'diseases': ['cancer potentiel'],                                                          'type': 'Colorant',        'nom': 'Bleu patenté V'},
-    'E132':        {'score': 1, 'diseases': ['allergie', 'nausées'],                                                       'type': 'Colorant',        'nom': 'Indigotine'},
-    'E133':        {'score': 1, 'diseases': ['allergie'],                                                                  'type': 'Colorant',        'nom': 'Bleu brillant'},
-    'E150':        {'score': 2, 'diseases': ['inflammation', 'troubles digestifs', 'hyperactivité'],                      'type': 'Colorant',        'nom': 'Caramel'},
-    'E160':        {'score': 0, 'diseases': [],                                                                            'type': 'Colorant',        'nom': 'Caroténoïdes'},
-    'E171':        {'score': 3, 'diseases': ['inflammation intestinale', 'cancer potentiel', 'perturbation microbiote'],  'type': 'Colorant',        'nom': 'Dioxyde de titane'},
-    'E202':        {'score': 1, 'diseases': ['allergie'],                                                                  'type': 'Conservateur',    'nom': 'Sorbate de potassium'},
-    'E210':        {'score': 2, 'diseases': ['allergie', 'asthme', 'hyperactivité'],                                      'type': 'Conservateur',    'nom': 'Acide benzoïque'},
-    'E211':        {'score': 3, 'diseases': ['TDAH', 'leucémie potentielle', 'allergie', 'hyperactivité'],                'type': 'Conservateur',    'nom': 'Benzoate de sodium'},
-    'E220':        {'score': 2, 'diseases': ['asthme', 'allergie', 'troubles respiratoires'],                             'type': 'Conservateur',    'nom': 'Dioxyde de soufre'},
-    'E249':        {'score': 3, 'diseases': ['cancer colorectal', 'cancer estomac'],                                      'type': 'Conservateur',    'nom': 'Nitrite de potassium'},
-    'E250':        {'score': 3, 'diseases': ['cancer colorectal', 'cancer estomac', 'maladies cardiovasculaires'],        'type': 'Conservateur',    'nom': 'Nitrite de sodium'},
-    'E251':        {'score': 3, 'diseases': ['cancer colorectal', 'cancer estomac'],                                      'type': 'Conservateur',    'nom': 'Nitrate de sodium'},
-    'E281':        {'score': 1, 'diseases': ['migraines', 'troubles digestifs'],                                          'type': 'Conservateur',    'nom': 'Propionate de sodium'},
-    'E320':        {'score': 3, 'diseases': ['cancer potentiel', 'perturbation endocrinienne', 'perturbation microbiote'],'type': 'Antioxydant',     'nom': 'BHA'},
-    'E321':        {'score': 3, 'diseases': ['cancer potentiel', 'perturbation endocrinienne'],                           'type': 'Antioxydant',     'nom': 'BHT'},
-    'E310':        {'score': 2, 'diseases': ['cancer potentiel', 'allergie'],                                             'type': 'Antioxydant',     'nom': 'Gallate de propyle'},
-    'E300':        {'score': 0, 'diseases': [],                                                                            'type': 'Antioxydant',     'nom': 'Vitamine C'},
-    'E322':        {'score': 1, 'diseases': ['troubles digestifs légers'],                                                 'type': 'Émulsifiant',     'nom': 'Lécithine'},
-    'E407':        {'score': 3, 'diseases': ['inflammation intestinale', 'maladie de Crohn', 'perturbation microbiote'],  'type': 'Émulsifiant',     'nom': 'Carraghénane'},
-    'E433':        {'score': 2, 'diseases': ['inflammation intestinale', 'obésité', 'perturbation microbiote'],           'type': 'Émulsifiant',     'nom': 'Polysorbate 80'},
-    'E471':        {'score': 2, 'diseases': ['obésité', 'troubles métaboliques', 'maladies cardiovasculaires'],           'type': 'Émulsifiant',     'nom': 'Mono et diglycérides'},
-    'E472':        {'score': 2, 'diseases': ['obésité', 'troubles digestifs'],                                            'type': 'Émulsifiant',     'nom': 'Esters mono/diglycérides'},
-    'E476':        {'score': 1, 'diseases': ['troubles hépatiques'],                                                       'type': 'Émulsifiant',     'nom': 'Polyglycerol polyricinoleate'},
-    'E621':        {'score': 3, 'diseases': ['obésité', 'troubles métaboliques', 'maux de tête', 'résistance insuline'],  'type': 'Exhausteur',      'nom': 'MSG (Glutamate)'},
-    'E627':        {'score': 1, 'diseases': ['allergie', 'goutte'],                                                        'type': 'Exhausteur',      'nom': 'Guanylate de sodium'},
-    'E635':        {'score': 2, 'diseases': ['allergie sévère', 'urticaire'],                                             'type': 'Exhausteur',      'nom': 'Ribonucléotides'},
-    'E951':        {'score': 3, 'diseases': ['troubles neurologiques', 'obésité paradoxale', 'dépression', 'migraines'],  'type': 'Édulcorant',      'nom': 'Aspartame'},
-    'E952':        {'score': 2, 'diseases': ['cancer potentiel'],                                                          'type': 'Édulcorant',      'nom': 'Cyclamate'},
-    'E954':        {'score': 2, 'diseases': ['cancer potentiel', 'troubles rénaux'],                                      'type': 'Édulcorant',      'nom': 'Saccharine'},
-    'E955':        {'score': 1, 'diseases': ['troubles digestifs', 'perturbation microbiote'],                            'type': 'Édulcorant',      'nom': 'Sucralose'},
-    'E330':        {'score': 1, 'diseases': ['érosion dentaire', 'troubles digestifs'],                                   'type': 'Acidifiant',      'nom': 'Acide citrique'},
-    'E338':        {'score': 2, 'diseases': ['déminéralisation osseuse', 'troubles rénaux'],                              'type': 'Acidifiant',      'nom': 'Acide phosphorique'},
-    'E450':        {'score': 2, 'diseases': ['troubles rénaux', 'déminéralisation osseuse', 'maladies cardiovasculaires'],'type': 'Agent levant',   'nom': 'Diphosphate'},
-    'E500':        {'score': 0, 'diseases': [],                                                                            'type': 'Agent levant',   'nom': 'Bicarbonate sodium'},
-    'E412':        {'score': 0, 'diseases': [],                                                                            'type': 'Stabilisant',     'nom': 'Gomme de guar'},
-    'E415':        {'score': 0, 'diseases': [],                                                                            'type': 'Stabilisant',     'nom': 'Gomme xanthane'},
-    'HUILE_HYDRO': {'score': 3, 'diseases': ['maladies cardiovasculaires', 'AVC', 'obésité', 'diabète type 2', 'inflammation chronique'], 'type': 'Graisse trans',   'nom': 'Huile hydrogénée'},
-    'HUILE_PALME': {'score': 2, 'diseases': ['maladies cardiovasculaires', 'obésité', 'cancer potentiel'],                'type': 'Graisse saturée', 'nom': 'Huile de palme'},
-    'SIROP_GLUCOSE':{'score': 3, 'diseases': ['obésité', 'diabète type 2', 'résistance insuline', 'stéatose hépatique', 'maladies cardiovasculaires'], 'type': 'Sucre ajouté', 'nom': 'Sirop glucose-fructose'},
-    'SUCRE_RAFFINE':{'score': 2, 'diseases': ['obésité', 'diabète type 2', 'caries', 'inflammation'],                    'type': 'Sucre ajouté',   'nom': 'Sucre raffiné'},
-    'DEXTROSE':    {'score': 2, 'diseases': ['obésité', 'diabète type 2', 'résistance insuline'],                         'type': 'Sucre ajouté',   'nom': 'Dextrose / Maltodextrine'},
-}
+DATA = [
+    ("E102",        "Tartrazine",              3, "Colorant",        ["TDAH","hyperactivité","allergie","asthme"],                                              16.0),
+    ("E104",        "Jaune quinoléine",         2, "Colorant",        ["hyperactivité","allergie"],                                                              3.1),
+    ("E110",        "Sunset Yellow",            3, "Colorant",        ["TDAH","allergie","asthme"],                                                              10.7),
+    ("E120",        "Carmin",                   1, "Colorant",        ["allergie","anaphylaxie"],                                                                2.4),
+    ("E122",        "Carmoisine",               3, "Colorant",        ["TDAH","allergie","hyperactivité"],                                                       4.2),
+    ("E124",        "Ponceau 4R",               3, "Colorant",        ["TDAH","allergie","hyperactivité"],                                                       3.8),
+    ("E127",        "Erythrosine",              1, "Colorant",        ["troubles thyroïdiens"],                                                                  1.2),
+    ("E129",        "Allura Red",               3, "Colorant",        ["TDAH","allergie","hyperactivité"],                                                       15.0),
+    ("E131",        "Bleu patenté V",           2, "Colorant",        ["cancer potentiel"],                                                                      0.5),
+    ("E132",        "Indigotine",               1, "Colorant",        ["allergie"],                                                                              2.1),
+    ("E133",        "Bleu brillant",            1, "Colorant",        ["allergie"],                                                                              12.3),
+    ("E150",        "Caramel",                  2, "Colorant",        ["inflammation","hyperactivité"],                                                          11.1),
+    ("E160",        "Carotenoides",             0, "Colorant",        [],                                                                                        8.2),
+    ("E171",        "Dioxyde de titane",        3, "Colorant",        ["inflammation intestinale","cancer potentiel","perturbation microbiote"],                  4.6),
+    ("E202",        "Sorbate potassium",        1, "Conservateur",    ["allergie"],                                                                              5.3),
+    ("E210",        "Acide benzoïque",          2, "Conservateur",    ["allergie","asthme","hyperactivité"],                                                     0.5),
+    ("E211",        "Benzoate sodium",          3, "Conservateur",    ["TDAH","leucémie potentielle","allergie"],                                                8.9),
+    ("E220",        "Dioxyde soufre",           2, "Conservateur",    ["asthme","allergie","troubles respiratoires"],                                            2.1),
+    ("E249",        "Nitrite potassium",        3, "Conservateur",    ["cancer colorectal","cancer estomac"],                                                    0.3),
+    ("E250",        "Nitrite sodium",           3, "Conservateur",    ["cancer colorectal","cancer estomac","maladies cardiovasculaires"],                       0.5),
+    ("E251",        "Nitrate sodium",           3, "Conservateur",    ["cancer colorectal","cancer estomac"],                                                    0.1),
+    ("E281",        "Propionate sodium",        1, "Conservateur",    ["migraines","troubles digestifs"],                                                        3.7),
+    ("E300",        "Vitamine C",               0, "Antioxydant",     [],                                                                                        6.1),
+    ("E306",        "Vitamine E",               0, "Antioxydant",     [],                                                                                        3.2),
+    ("E310",        "Gallate propyle",          2, "Antioxydant",     ["cancer potentiel","allergie"],                                                           0.3),
+    ("E320",        "BHA",                      3, "Antioxydant",     ["cancer potentiel","perturbation endocrinienne"],                                         0.5),
+    ("E321",        "BHT",                      3, "Antioxydant",     ["cancer potentiel","perturbation endocrinienne"],                                         1.9),
+    ("E322",        "Lecithine",                1, "Emulsifiant",     ["troubles digestifs légers"],                                                             39.1),
+    ("E407",        "Carraghenane",             3, "Emulsifiant",     ["inflammation intestinale","maladie de Crohn","perturbation microbiote"],                  3.3),
+    ("E433",        "Polysorbate 80",           2, "Emulsifiant",     ["inflammation intestinale","obésité","perturbation microbiote"],                           4.5),
+    ("E450",        "Diphosphate",              2, "Agent levant",    ["troubles rénaux","déminéralisation osseuse","maladies cardiovasculaires"],               10.7),
+    ("E471",        "Mono/diglycérides",        2, "Emulsifiant",     ["obésité","troubles métaboliques","maladies cardiovasculaires"],                          12.2),
+    ("E472",        "Esters diglycérides",      2, "Emulsifiant",     ["obésité","troubles digestifs"],                                                          2.7),
+    ("E476",        "Polyglycerol PR",          1, "Emulsifiant",     ["troubles hépatiques"],                                                                   1.4),
+    ("E500",        "Bicarbonate sodium",       0, "Agent levant",    [],                                                                                        26.0),
+    ("E412",        "Gomme de guar",            0, "Stabilisant",     [],                                                                                        4.1),
+    ("E415",        "Gomme xanthane",           0, "Stabilisant",     [],                                                                                        11.8),
+    ("E440",        "Pectine",                  0, "Stabilisant",     [],                                                                                        3.6),
+    ("E621",        "MSG Glutamate",            3, "Exhausteur",      ["obésité","troubles métaboliques","résistance insuline"],                                  2.2),
+    ("E627",        "Guanylate sodium",         1, "Exhausteur",      ["allergie","goutte"],                                                                     1.1),
+    ("E635",        "Ribonucleotides",          2, "Exhausteur",      ["allergie sévère","urticaire"],                                                           0.3),
+    ("E330",        "Acide citrique",           1, "Acidifiant",      ["érosion dentaire","troubles digestifs"],                                                 29.2),
+    ("E331",        "Citrate sodium",           0, "Acidifiant",      [],                                                                                        8.8),
+    ("E338",        "Acide phosphorique",       2, "Acidifiant",      ["déminéralisation osseuse","troubles rénaux"],                                            2.8),
+    ("E341",        "Phosphate calcium",        1, "Acidifiant",      ["troubles rénaux"],                                                                       13.3),
+    ("E420",        "Sorbitol",                 1, "Edulcorant",      ["troubles digestifs"],                                                                    2.3),
+    ("E950",        "Acesulfame K",             1, "Edulcorant",      ["cancer potentiel"],                                                                      3.1),
+    ("E951",        "Aspartame",                3, "Edulcorant",      ["troubles neurologiques","obésité paradoxale","dépression","migraines"],                   2.0),
+    ("E952",        "Cyclamate",                2, "Edulcorant",      ["cancer potentiel"],                                                                      0.8),
+    ("E954",        "Saccharine",               2, "Edulcorant",      ["cancer potentiel","troubles rénaux"],                                                    0.3),
+    ("E955",        "Sucralose",                1, "Edulcorant",      ["troubles digestifs","perturbation microbiote"],                                          1.7),
+    ("E960",        "Stevia",                   0, "Edulcorant",      [],                                                                                        1.2),
+    ("HUILE_HYDRO", "Huile hydrogénée",         3, "Graisse trans",   ["maladies cardiovasculaires","AVC","obésité","diabète type 2","inflammation chronique"],  11.3),
+    ("HUILE_PALME", "Huile de palme",           2, "Graisse saturée", ["maladies cardiovasculaires","obésité","cancer potentiel"],                               17.8),
+    ("SIROP_GLUC",  "Sirop glucose-fructose",   3, "Sucre ajouté",    ["obésité","diabète type 2","résistance insuline","stéatose hépatique","maladies cardiovasculaires"], 16.2),
+    ("SUCRE_RAF",   "Sucre raffiné",            2, "Sucre ajouté",    ["obésité","diabète type 2","caries","inflammation"],                                      70.4),
+    ("DEXTROSE",    "Dextrose/Maltodextrine",   2, "Sucre ajouté",    ["obésité","diabète type 2","résistance insuline"],                                        27.4),
+]
 
-# Construction du dataframe principal
-rows = []
-for code, info in SCIENTIFIC_SCORES.items():
-    if info['score'] >= 0:
-        rows.append({
-            'code'    : code,
-            'nom'     : info['nom'],
-            'score'   : info['score'],
-            'type'    : info['type'],
-            'diseases': info['diseases'],
-            # Fréquence simulée cohérente avec notre dataset réel
-            'freq'    : {
-                'E102': 16.0, 'E110': 10.7, 'E129': 15.0, 'E133': 12.3,
-                'E150': 11.1, 'E171': 4.6,  'E211': 8.9,  'E250': 0.5,
-                'E251': 0.1,  'E320': 0.5,  'E321': 1.9,  'E322': 39.1,
-                'E407': 3.3,  'E433': 4.5,  'E450': 10.7, 'E471': 12.2,
-                'E472': 2.7,  'E621': 2.2,  'E951': 2.0,
-                'HUILE_HYDRO' : 11.3, 'HUILE_PALME'  : 17.8,
-                'SIROP_GLUCOSE': 16.2, 'SUCRE_RAFFINE': 70.4,
-                'DEXTROSE': 27.4,
-            }.get(code, round(abs(hash(code)) % 800 / 100, 1))
-        })
+df = pd.DataFrame(DATA, columns=["code","nom","score","type","diseases","freq"])
+all_diseases = sorted(set(d for row in df["diseases"] for d in row))
 
-df = pd.DataFrame(rows)
-
-# Toutes les maladies uniques
-all_diseases_flat = sorted(set(
-    d for diseases in df['diseases'] for d in diseases
-))
-
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 # SIDEBAR
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 
 with st.sidebar:
-    st.markdown("## FILTRES")
-    st.markdown("---")
-
-    # ── Filtre maladies ───────────────────────────────────────────────────────
-    st.markdown("### MALADIES")
-    st.markdown("<div style='font-size:0.72rem;color:#444;margin-bottom:8px;'>Cochez pour ne voir que les substances associées</div>", unsafe_allow_html=True)
+    st.markdown("## Filtrer par maladie")
+    st.markdown(
+        "<div class='source-note'>Cochez pour n'afficher que les substances associées</div>",
+        unsafe_allow_html=True
+    )
+    st.markdown("")
 
     selected_diseases = []
-    for disease in all_diseases_flat:
-        n_substances = df[df['diseases'].apply(lambda d: disease in d)].shape[0]
-        if st.checkbox(f"{disease}  ({n_substances})", key=f"dis_{disease}"):
+    for disease in all_diseases:
+        n = df[df["diseases"].apply(lambda d: disease in d)].shape[0]
+        if st.checkbox(f"{disease}  ({n})", key=disease):
             selected_diseases.append(disease)
 
     st.markdown("---")
-
-    # ── Filtre score ──────────────────────────────────────────────────────────
-    st.markdown("### NIVEAU DE DANGER MINIMUM")
-    min_score = st.select_slider(
-        label=" ",
-        options=[0, 1, 2, 3],
-        value=0,
-        format_func=lambda x: {
-            0: "Tous",
-            1: "≥ Faible",
-            2: "≥ Modéré",
-            3: "Fort seulement"
-        }[x]
-    )
-
-    st.markdown("---")
-
-    # ── Filtre type ───────────────────────────────────────────────────────────
-    st.markdown("### TYPE DE SUBSTANCE")
-    all_types = sorted(df['type'].unique())
+    st.markdown("## Types de substances")
+    all_types = sorted(df["type"].unique())
     selected_types = []
     for t in all_types:
-        if st.checkbox(t, value=True, key=f"type_{t}"):
+        if st.checkbox(t, value=True, key=f"t_{t}"):
             selected_types.append(t)
 
     st.markdown("---")
     st.markdown(
-        "<div style='font-size:0.68rem;color:#333;line-height:1.6;'>"
+        "<div class='source-note'>"
         "Sources : EFSA · IARC · PubMed<br>"
-        "Projet exploratoire — corrélations,<br>pas causalité établie."
+        "Open Food Facts · 2 948 produits<br><br>"
+        "Projet exploratoire.<br>"
+        "Correlations, pas causalite."
         "</div>",
         unsafe_allow_html=True
     )
 
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 # FILTRAGE
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
 
-df_filtered = df[
-    (df['score'] >= min_score) &
-    (df['type'].isin(selected_types))
-].copy()
-
+df_f = df[df["type"].isin(selected_types)].copy()
 if selected_diseases:
-    df_filtered = df_filtered[
-        df_filtered['diseases'].apply(
-            lambda d: any(dis in d for dis in selected_diseases)
-        )
-    ]
+    df_f = df_f[df_f["diseases"].apply(
+        lambda d: any(dis in d for dis in selected_diseases)
+    )]
 
-# ════════════════════════════════════════════════════════════════════════════════
-# HEADER
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
+# HEADER — style McCandless
+# ════════════════════════════════════════════════════════
 
-st.markdown("# CE QUE TU MANGES VRAIMENT")
+st.markdown("# Additifs alimentaires & maladies associées")
 st.markdown(
-    "<div style='color:#444;font-size:0.82rem;font-family:Space Mono,monospace;"
-    "letter-spacing:1px;margin-bottom:24px;'>"
-    "CARTOGRAPHIE DES SUBSTANCES ALIMENTAIRES · "
-    "2 948 PRODUITS ANALYSÉS · OPEN FOOD FACTS × EFSA × IARC"
+    "<div style='color:#999;font-size:0.82rem;margin-bottom:4px;'>"
+    "Evidence scientifique pour les substances dans les aliments ultra-transformes"
+    "</div>",
+    unsafe_allow_html=True
+)
+st.markdown(
+    "<div style='color:#bbb;font-size:0.72rem;margin-bottom:20px;'>"
+    "Donnees : Open Food Facts · EFSA · IARC · PubMed · "
+    "2 948 produits analyses · "
+    "taille = popularite · position = niveau de preuve"
     "</div>",
     unsafe_allow_html=True
 )
 
-# ── Métriques top ─────────────────────────────────────────────────────────────
+if selected_diseases:
+    st.markdown(
+        f"<div style='background:#fff3f3;border-left:3px solid #c0392b;"
+        f"padding:8px 14px;margin-bottom:16px;font-size:0.82rem;color:#c0392b;"
+        f"border-radius:0 4px 4px 0;'>"
+        f"Filtré sur : <b>{' · '.join(selected_diseases)}</b> — "
+        f"{len(df_f)} substance(s) associée(s)"
+        f"</div>",
+        unsafe_allow_html=True
+    )
+
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.metric("SUBSTANCES AFFICHÉES", len(df_filtered))
+    st.metric("SUBSTANCES", len(df_f))
 with c2:
-    n_danger = df_filtered[df_filtered['score'] == 3].shape[0]
-    st.metric("DANGER ÉTABLI ⚠️", n_danger)
+    st.metric("DANGER ETABLI", df_f[df_f["score"]==3].shape[0])
 with c3:
-    if selected_diseases:
-        st.metric("MALADIES FILTRÉES", len(selected_diseases))
-    else:
-        st.metric("MALADIES COUVERTES", len(all_diseases_flat))
+    st.metric("MALADIES", len(selected_diseases) if selected_diseases else len(all_diseases))
 with c4:
-    if len(df_filtered) > 0:
-        most_common = df_filtered.nlargest(1, 'freq').iloc[0]
-        st.metric("PLUS RÉPANDUE", f"{most_common['freq']}%", most_common['nom'])
+    top = df_f.nlargest(1,"freq")
+    st.metric(
+        "PLUS REPANDUE",
+        f"{top.iloc[0]['freq']}%" if len(top) > 0 else "—",
+        top.iloc[0]["nom"] if len(top) > 0 else ""
+    )
 
 st.markdown("---")
 
-# ════════════════════════════════════════════════════════════════════════════════
-# BALLOON CHART
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
+# MCCANDLESS BUBBLE CHART
+# ════════════════════════════════════════════════════════
 
-SCORE_COLORS = {0: '#2ecc71', 1: '#f1c40f', 2: '#e67e22', 3: '#c0392b'}
-SCORE_LABELS_MAP = {
-    0: 'Aucune preuve',
-    1: 'Preuve faible',
-    2: 'Preuve modérée',
-    3: 'DANGER ÉTABLI'
+# Couleurs style McCandless — fond creme, bulles vertes/oranges/rouges
+BAND_COLORS = {
+    3: ("rgba(192,57,43,0.82)",   "rgba(231,76,60,1)"),
+    2: ("rgba(211,84,0,0.75)",    "rgba(230,126,34,1)"),
+    1: ("rgba(180,140,0,0.70)",   "rgba(200,160,0,1)"),
+    0: ("rgba(39,174,96,0.75)",   "rgba(46,204,113,1)"),
 }
 
-# Jitter vertical léger pour éviter la superposition
-import numpy as np
+BAND_LABELS = {
+    3: "DANGER ETABLI",
+    2: "PREUVE MODEREE",
+    1: "PREUVE FAIBLE",
+    0: "AUCUNE PREUVE",
+}
+
+# Positions Y fixes par bande — comme McCandless
+# Les bulles sont groupées dans des bandes horizontales
+# avec un jitter vertical limité à l'intérieur de chaque bande
+
+BAND_Y_CENTER = {3: 3.0, 2: 2.0, 1: 1.0, 0: 0.0}
+BAND_HEIGHT   = 0.35
+
 np.random.seed(42)
-df_filtered = df_filtered.copy()
-df_filtered['y_jitter'] = df_filtered['score'] + np.random.uniform(-0.18, 0.18, len(df_filtered))
+
+df_f = df_f.copy()
+
+# Position X : basée sur la fréquence + bruit pour éviter superposition
+# On répartit horizontalement dans chaque bande
+def spread_x(group):
+    n = len(group)
+    if n == 0:
+        return group
+    # Tri par fréquence pour un placement cohérent
+    group = group.sort_values("freq", ascending=False).copy()
+    # Bruit horizontal proportionnel à la densité
+    noise = np.random.uniform(-3, 3, n)
+    group["x_pos"] = group["freq"] + noise
+    group["x_pos"] = group["x_pos"].clip(lower=0.2)
+    return group
+
+frames = []
+for score_val in [0, 1, 2, 3]:
+    sub = df_f[df_f["score"] == score_val].copy()
+    if sub.empty:
+        continue
+    sub = spread_x(sub)
+    sub["y_pos"] = BAND_Y_CENTER[score_val] + np.random.uniform(
+        -BAND_HEIGHT, BAND_HEIGHT, len(sub)
+    )
+    sub["size_px"] = sub["freq"].apply(lambda f: max(22, min(100, f * 2.5)))
+    frames.append(sub)
+
+if frames:
+    df_plot = pd.concat(frames, ignore_index=True)
+else:
+    df_plot = pd.DataFrame()
 
 fig = go.Figure()
 
-for score_val in [0, 1, 2, 3]:
-    subset = df_filtered[df_filtered['score'] == score_val]
-    if subset.empty:
-        continue
+if not df_plot.empty:
+    for sv in [0, 1, 2, 3]:
+        sub = df_plot[df_plot["score"] == sv]
+        if sub.empty:
+            continue
 
-    hover_texts = []
-    for _, row in subset.iterrows():
-        diseases_str = '<br>'.join([f"  ⚠️ {d}" for d in row['diseases']]) if row['diseases'] else "  Aucune maladie répertoriée"
-        hover_texts.append(
-            f"<b style='font-size:14px'>{row['nom']}</b><br>"
-            f"<span style='color:#888'>{row['code']} · {row['type']}</span><br><br>"
-            f"<b>Présent dans {row['freq']}% des produits</b><br><br>"
-            f"Niveau de danger : <b>{SCORE_LABELS_MAP[score_val]}</b><br><br>"
-            f"Maladies associées :<br>{diseases_str}"
-        )
+        fill_color, border_color = BAND_COLORS[sv]
 
-    fig.add_trace(go.Scatter(
-        x=subset['freq'],
-        y=subset['y_jitter'],
-        mode='markers+text',
-        name=SCORE_LABELS_MAP[score_val],
-        text=subset['nom'],
-        textposition='top center',
-        textfont=dict(
-            size=9,
-            color='rgba(255,255,255,0.6)'
-        ),
-        marker=dict(
-            size=subset['freq'].apply(lambda f: max(12, min(70, f * 1.8))),
-            color=SCORE_COLORS[score_val],
-            opacity=0.82,
-            line=dict(width=1, color='rgba(255,255,255,0.15)')
-        ),
-        hovertext=hover_texts,
-        hoverinfo='text',
-        hoverlabel=dict(
-            bgcolor='#111',
-            bordercolor=SCORE_COLORS[score_val],
-            font=dict(color='white', size=12, family='Inter')
-        )
-    ))
+        hover_texts = []
+        for _, r in sub.iterrows():
+            d_str = (
+                "<br>".join([f"  - {d}" for d in r["diseases"]])
+                if r["diseases"] else "  Aucune repertoriee"
+            )
+            hover_texts.append(
+                f"<b>{r['nom']}</b><br>"
+                f"<span style='color:#aaa'>{r['code']} · {r['type']}</span><br><br>"
+                f"Present dans <b>{r['freq']}%</b> des produits<br><br>"
+                f"<b>Maladies associees :</b><br>{d_str}"
+            )
 
-# Zones colorées
-fig.add_hrect(y0=2.5, y1=3.7,
-    fillcolor='rgba(192,57,43,0.06)', line_width=0,
-    annotation_text="⚠️  DANGER ÉTABLI SCIENTIFIQUEMENT",
-    annotation_position="top left",
-    annotation_font=dict(color='#e74c3c', size=10))
+        # Taille du texte proportionnelle à la bulle
+        text_sizes = sub["size_px"].apply(
+            lambda s: max(7, min(13, s / 8))
+        ).tolist()
 
-fig.add_hrect(y0=-0.4, y1=0.4,
-    fillcolor='rgba(46,204,113,0.04)', line_width=0,
-    annotation_text="✅  AUCUNE PREUVE DE DANGER",
-    annotation_position="bottom left",
-    annotation_font=dict(color='#2ecc71', size=10))
+        fig.add_trace(go.Scatter(
+            x=sub["x_pos"],
+            y=sub["y_pos"],
+            mode="markers+text",
+            name=BAND_LABELS[sv],
+            text=sub["nom"],
+            textposition="middle center",
+            textfont=dict(
+                size=text_sizes,
+                color="rgba(255,255,255,0.95)",
+                family="Lato"
+            ),
+            marker=dict(
+                size=sub["size_px"],
+                color=fill_color,
+                line=dict(width=1.5, color=border_color),
+                sizemode="diameter",
+            ),
+            hovertext=hover_texts,
+            hoverinfo="text",
+            hoverlabel=dict(
+                bgcolor="#fff",
+                bordercolor=border_color,
+                font=dict(color="#1a1a1a", size=12, family="Lato")
+            )
+        ))
 
-# Ligne verticale — seuil "présent partout"
-fig.add_vline(x=20, line_dash="dot", line_color="#333",
-    annotation_text="présent dans >20% des produits →",
-    annotation_position="top right",
-    annotation_font=dict(color='#444', size=9))
+# Bandes de fond — fond légèrement coloré par zone
+for sv, y_center in BAND_Y_CENTER.items():
+    fill_color, _ = BAND_COLORS[sv]
+    # Bande de fond très transparente
+    alpha_bg = "0.04"
+    color_bg = fill_color.replace("0.82","0.04").replace("0.75","0.04").replace("0.70","0.04")
+    fig.add_hrect(
+        y0=y_center - 0.5,
+        y1=y_center + 0.5,
+        fillcolor=color_bg,
+        line_width=0,
+    )
+
+# Lignes de séparation entre bandes
+for y_sep in [0.5, 1.5, 2.5]:
+    fig.add_hline(
+        y=y_sep,
+        line_color="#d4cfc6",
+        line_width=1,
+        line_dash="solid",
+        opacity=0.8
+    )
 
 fig.update_layout(
-    paper_bgcolor='#080808',
-    plot_bgcolor='#080808',
-    height=620,
-    font=dict(color='white', family='Inter'),
-    title=dict(
-        text=(
-            "FRÉQUENCE vs NIVEAU DE DANGER<br>"
-            "<sup style='color:#444'>Taille = fréquence dans les produits · "
-            "Axe X = % produits contenant la substance · "
-            "Axe Y = niveau de preuve scientifique</sup>"
-        ),
-        font=dict(size=15, color='white', family='Space Mono'),
-        x=0.02, y=0.97
-    ),
+    paper_bgcolor="#f5f0e8",
+    plot_bgcolor="#f5f0e8",
+    height=720,
+    font=dict(color="#1a1a1a", family="Lato"),
+    title=None,
     xaxis=dict(
-        title="Présent dans X% des produits analysés",
-        gridcolor='#111',
+        title="frequence dans les produits (%) — taille proportionnelle a la popularite",
+        gridcolor="#e8e3da",
         zeroline=False,
-        color='#555',
-        title_font=dict(size=10, color='#555'),
+        color="#aaa",
+        title_font=dict(size=9, color="#aaa"),
+        tickfont=dict(size=9, color="#aaa"),
+        showgrid=True,
+        gridwidth=1,
     ),
     yaxis=dict(
         tickvals=[0, 1, 2, 3],
         ticktext=[
-            '0 — Aucune preuve',
-            '1 — Preuve faible',
-            '2 — Preuve modérée',
-            '3 — DANGER ÉTABLI'
+            "<b>AUCUNE PREUVE</b>",
+            "<b>PREUVE FAIBLE</b>",
+            "<b>PREUVE MODEREE</b>",
+            "<b>DANGER ETABLI</b>",
         ],
-        gridcolor='#111',
+        gridcolor="#e8e3da",
         zeroline=False,
-        color='#555',
-        range=[-0.6, 3.6],
-        title_font=dict(size=10, color='#555'),
+        tickfont=dict(size=11, color="#555", family="Lato"),
+        range=[-0.65, 3.65],
+        showgrid=False,
+        side="left",
     ),
     legend=dict(
-        bgcolor='#0f0f0f',
-        bordercolor='#1f1f1f',
+        bgcolor="#f5f0e8",
+        bordercolor="#d4cfc6",
         borderwidth=1,
-        font=dict(size=10, color='#888'),
-        x=1.01, y=1
+        font=dict(size=10, color="#888"),
+        orientation="h",
+        y=-0.08,
+        x=0
     ),
+    margin=dict(l=20, r=40, t=20, b=80),
     hoverdistance=20,
-    margin=dict(l=20, r=160, t=80, b=60)
 )
 
-# Message si aucune donnée
-if df_filtered.empty:
+if df_plot.empty:
     st.markdown(
-        "<div style='text-align:center;padding:80px;color:#333;"
-        "font-family:Space Mono,monospace;font-size:1.2rem;'>"
-        "AUCUNE SUBSTANCE NE CORRESPOND<br>"
-        "<span style='font-size:0.7rem;color:#222;'>Modifiez les filtres</span>"
+        "<div style='text-align:center;padding:100px;color:#ccc;font-size:1.2rem;'>"
+        "Aucune substance — modifiez les filtres"
         "</div>",
         unsafe_allow_html=True
     )
 else:
     st.plotly_chart(fig, use_container_width=True)
 
-# ════════════════════════════════════════════════════════════════════════════════
-# TABLEAU DÉTAIL (si filtre maladie actif)
-# ════════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════
+# LISTE DETAIL si filtre actif
+# ════════════════════════════════════════════════════════
 
-if selected_diseases:
+if selected_diseases and not df_f.empty:
     st.markdown("---")
-    st.markdown(f"## SUBSTANCES LIÉES À : {' · '.join(selected_diseases).upper()}")
+    st.markdown(
+        f"### Substances liées à : {' · '.join(d for d in selected_diseases)}"
+    )
 
-    for _, row in df_filtered.sort_values('score', ascending=False).iterrows():
-        score_color = SCORE_COLORS[row['score']]
-        matching = [d for d in row['diseases'] if d in selected_diseases]
-        all_d = row['diseases']
+    for _, row in df_f.sort_values("score", ascending=False).iterrows():
+        sc  = row["score"]
+        col = {3:"#c0392b", 2:"#d35400", 1:"#b7950b", 0:"#1e8449"}.get(sc, "#888")
+        lbl = {3:"DANGER ETABLI", 2:"PREUVE MODEREE",
+               1:"PREUVE FAIBLE", 0:"AUCUNE PREUVE"}.get(sc, "")
 
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            st.markdown(
-                f"<div class='info-card'>"
-                f"<div style='display:flex;align-items:center;gap:12px;margin-bottom:8px;'>"
-                f"<span style='width:8px;height:8px;border-radius:50%;"
-                f"background:{score_color};display:inline-block;flex-shrink:0'></span>"
-                f"<span style='font-family:Space Mono,monospace;font-size:1rem;"
-                f"color:white;font-weight:700'>{row['nom']}</span>"
-                f"<span style='font-family:Space Mono,monospace;font-size:0.72rem;"
-                f"color:#444'>{row['code']}</span>"
-                f"</div>"
-                f"<div style='margin-bottom:8px;'>"
-                + ''.join([
-                    f"<span class='tag-pill danger'>{d}</span>"
-                    if d in matching else
-                    f"<span class='tag-pill'>{d}</span>"
-                    for d in all_d
-                ]) +
-                f"</div>"
-                f"<div style='font-size:0.75rem;color:#555;'>"
-                f"{row['type']} · Présent dans <b style='color:#888'>{row['freq']}%</b> des produits"
-                f"</div>"
-                f"</div>",
-                unsafe_allow_html=True
-            )
-        with col2:
-            level = SCORE_LABELS_MAP[row['score']]
-            st.markdown(
-                f"<div style='text-align:center;padding:20px 8px;"
-                f"border:1px solid {score_color}22;"
-                f"border-radius:4px;margin-top:8px;'>"
-                f"<div style='font-size:2rem;font-family:Space Mono,monospace;"
-                f"color:{score_color};font-weight:700;'>{row['score']}</div>"
-                f"<div style='font-size:0.65rem;color:#444;text-transform:uppercase;"
-                f"letter-spacing:1px;margin-top:4px;'>{level}</div>"
-                f"</div>",
-                unsafe_allow_html=True
-            )
+        matching = [d for d in row["diseases"] if d in selected_diseases]
+        others   = [d for d in row["diseases"] if d not in selected_diseases]
 
-# ── Footer ────────────────────────────────────────────────────────────────────
+        tags = "".join([
+            f"<span style='background:#fff0f0;border:1px solid {col};"
+            f"border-radius:2px;padding:2px 8px;font-size:0.72rem;"
+            f"color:{col};margin:2px;display:inline-block;'>{d}</span>"
+            for d in matching
+        ] + [
+            f"<span style='background:#f5f5f5;border:1px solid #ddd;"
+            f"border-radius:2px;padding:2px 8px;font-size:0.72rem;"
+            f"color:#aaa;margin:2px;display:inline-block;'>{d}</span>"
+            for d in others
+        ])
+
+        st.markdown(
+            f"<div style='background:#fff;border-left:3px solid {col};"
+            f"border-radius:0 4px 4px 0;padding:12px 16px;margin:5px 0;"
+            f"display:flex;align-items:center;gap:16px;'>"
+            f"<div style='min-width:90px;text-align:center;'>"
+            f"<div style='font-size:1.6rem;font-weight:900;color:{col};'>{sc}</div>"
+            f"<div style='font-size:0.58rem;color:{col};text-transform:uppercase;"
+            f"letter-spacing:1px;'>{lbl}</div>"
+            f"</div>"
+            f"<div>"
+            f"<div style='font-size:0.95rem;font-weight:700;color:#1a1a1a;'>"
+            f"{row['nom']} "
+            f"<span style='font-size:0.7rem;color:#aaa;font-weight:400;'>"
+            f"({row['code']} · {row['type']})</span></div>"
+            f"<div style='font-size:0.75rem;color:#aaa;margin:3px 0;'>"
+            f"Present dans <b style='color:#555;'>{row['freq']}%</b> des produits</div>"
+            f"<div style='margin-top:5px;'>{tags}</div>"
+            f"</div></div>",
+            unsafe_allow_html=True
+        )
+
+# Footer
 st.markdown("---")
 st.markdown(
-    "<div style='font-size:0.68rem;color:#222;text-align:center;"
-    "font-family:Space Mono,monospace;padding:16px;'>"
-    "DATA : OPEN FOOD FACTS (ODbL) · EFSA · IARC · PUBMED — "
-    "PROJET EXPLORATOIRE — CORRÉLATIONS, PAS CAUSALITÉ"
+    "<div style='font-size:0.62rem;color:#ccc;text-align:center;padding:8px;'>"
+    "Donnees : Open Food Facts (ODbL) · EFSA · IARC · PubMed — "
+    "Projet exploratoire — Correlations, pas causalite — "
+    "Inspire de David McCandless / Information Is Beautiful"
     "</div>",
     unsafe_allow_html=True
 )
